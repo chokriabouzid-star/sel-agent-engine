@@ -393,6 +393,8 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                     .current_dir(&self.workspace)
                     .output()
                     .await;
+                // المحرك هو من أنشأ الـvenv وثبّت — هنا فقط تُسجَّل الثقة.
+                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
             }
 
             if self.workspace.join("venv/bin/pytest").exists() {

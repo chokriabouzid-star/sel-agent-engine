@@ -196,6 +196,13 @@ impl SafeExecutor {
             prog.clone()
         };
 
+        // W1‑S1ب: لا يُنفَّذ شيء من مساحة الوكيل إلا ببصمة يطابقها المحرك.
+        crate::executor::tool_trust::check_before_exec(
+            &self.workspace,
+            std::path::Path::new(&prog_to_exec),
+        )
+        .map_err(|e| anyhow!("{}", e))?;
+
         let start = Instant::now();
         let mut cmd = TCmd::new(&prog_to_exec);
         cmd.args(&args).current_dir(&self.workspace);
@@ -218,12 +225,44 @@ impl SafeExecutor {
 
     async fn service(&self, prog: &str, args: &[String]) -> Result<ExecResult> {
         println!("   🚀 Service: {}", prog);
-        TCmd::new(prog)
-            .args(args)
+        // أ‑١٣: هذا مسار تنفيذ ثالث. يمرّ بالفحص نفسه، ولا يعلن نجاحاً لم يقِسه.
+        crate::executor::tool_trust::check_before_exec(&self.workspace, std::path::Path::new(prog))
+            .map_err(|e| anyhow!("{}", e))?;
+
+        let mut cmd = TCmd::new(prog);
+        cmd.args(args)
             .current_dir(&self.workspace)
-            .spawn()?;
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        Ok(ExecResult::ok("Service started"))
+            .kill_on_drop(true)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let started = Instant::now();
+        let mut child = cmd.spawn()?;
+
+        // مهلة قصيرة: إما أن تموت الخدمة فوراً (خطأ يُبلَّغ) أو تبقى (تُقتل عند الإسقاط).
+        let grace = Duration::from_millis(800);
+        match tokio::time::timeout(grace, child.wait()).await {
+            Ok(Ok(status)) => {
+                let _ = &started;
+                Ok(ExecResult::fail(format!(
+                    "service '{}' exited immediately with status {:?} — not started",
+                    prog,
+                    status.code()
+                )))
+            }
+            // انقضت المهلة: العملية حيّة. نقتلها فوراً لأن الخدمة لا تُدار في هذا المسار،
+            // ونقول الحقيقة: بدأت ثم أُوقفت — لا «success».
+            _ => {
+                let pid = child.id().unwrap_or(0);
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                Ok(ExecResult::ok(format!(
+                    "service '{}' started (pid {}) and was terminated after {}ms —                      this path does not supervise services, so no success is claimed",
+                    prog,
+                    pid,
+                    grace.as_millis()
+                )))
+            }
+        }
     }
 
     pub fn safe_path(&self, path: &str) -> Result<PathBuf> {

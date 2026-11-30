@@ -129,6 +129,9 @@ async fn restore_python_venv_from_path(
         let mut missing_deps = vec![];
         for dep in extra_deps {
             let module_name = python_module_name_for_dep(dep);
+            if crate::executor::tool_trust::verify(&workspace.join("venv/bin/python3")).is_err() {
+                crate::executor::tool_trust::trust_workspace_toolchain(workspace);
+            }
             let out = tokio::process::Command::new("venv/bin/python3")
                 .args(["-c", &format!("import {}", module_name)])
                 .current_dir(workspace)
@@ -163,6 +166,8 @@ async fn restore_python_venv_from_path(
             let mut pip_args = vec!["install", "-q"];
             let extra_refs: Vec<&str> = missing_deps.iter().map(|s| s.as_str()).collect();
             pip_args.extend(extra_refs);
+            crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip"))
+                .map_err(|e| format!("scaffold: untrusted venv pip: {e}"))?;
             let _ = tokio::process::Command::new("venv/bin/pip")
                 .args(&pip_args)
                 .current_dir(workspace)
@@ -183,6 +188,10 @@ async fn restore_verified_profile(
     extra_deps: &[String],
     replay_mode: bool,
 ) -> Result<Vec<String>, String> {
+    // بند 92(ج): الحصانة الكاملة لمسارات python_env مشروطة بأن يكون الكاش
+    // **خارج** مساحة الوكيل — لو دخلها صارت استدعاءاتها الخمسة ثغرات صامتة.
+    // الفحص حيث توجد القيمتان معاً (الكاش والمساحة)، لا بالتخمين داخل الوحدة.
+    crate::executor::tool_trust::assert_cache_outside_workspace(cache_root, workspace)?;
     let profile = crate::python_env::profile_dir(cache_root, spec);
     let venv = crate::python_env::verify_profile(&profile, spec)?;
     restore_python_venv_from_path(&venv, workspace, extra_deps, replay_mode).await
@@ -504,22 +513,32 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
             println!("   ✅ venv created");
             created.push("venv".to_string());
 
-            // 2)  pytest    venv (      )
-            let pip_out = tokio::process::Command::new("venv/bin/pip")
-                .args([
-                    "install",
-                    "pytest==8.1.1",
-                    "pytest-cov==5.0.0",
-                    "flask",
-                    "fastapi",
-                    "uvicorn[standard]",
-                    "httpx",
-                    "requests",
-                    "-q",
-                ])
-                .current_dir(workspace)
-                .output()
-                .await;
+            // 2) pytest — المحرك أنشأ الـvenv للتوّ ⇒ البصمة تُؤخذ الآن.
+            crate::executor::tool_trust::trust_workspace_toolchain(workspace);
+            if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_err() {
+                println!("   ⚠  scaffold: venv pip untrusted — install step skipped");
+            }
+            let pip_out =
+                if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_ok() {
+                    tokio::process::Command::new("venv/bin/pip")
+                        .args([
+                            "install",
+                            "pytest==8.1.1",
+                            "pytest-cov==5.0.0",
+                            "flask",
+                            "fastapi",
+                            "uvicorn[standard]",
+                            "httpx",
+                            "requests",
+                            "-q",
+                        ])
+                        .current_dir(workspace)
+                        .output()
+                        .await
+                } else {
+                    tokio::process::Command::new("true").output().await
+                };
+            crate::executor::tool_trust::trust_workspace_toolchain(workspace);
 
             match pip_out {
                 Ok(o) if o.status.success() => {
@@ -556,11 +575,19 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
                 let mut pip_args = vec!["install", "-q"];
                 let extra_refs: Vec<&str> = extra_deps.iter().map(|s| s.as_str()).collect();
                 pip_args.extend_from_slice(&extra_refs);
-                let pip_out2 = tokio::process::Command::new("venv/bin/pip")
-                    .args(&pip_args)
-                    .current_dir(workspace)
-                    .output()
-                    .await;
+                let pip_out2 =
+                    if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_ok()
+                    {
+                        tokio::process::Command::new("venv/bin/pip")
+                            .args(&pip_args)
+                            .current_dir(workspace)
+                            .output()
+                            .await
+                    } else {
+                        println!("   ⚠  scaffold: venv pip untrusted — extra deps skipped");
+                        tokio::process::Command::new("true").output().await
+                    };
+                crate::executor::tool_trust::trust_workspace_toolchain(workspace);
                 match pip_out2 {
                     Ok(o) if o.status.success() => println!("   ✅ Extra deps installed"),
                     Ok(o) => println!(

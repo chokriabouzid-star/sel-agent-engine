@@ -10,6 +10,7 @@ pub mod process;
 pub mod run_policy;
 pub mod runner;
 pub mod sanitizers;
+pub mod tool_trust;
 
 pub use self::core::SafeExecutor;
 pub use self::mutation::MutationResult;

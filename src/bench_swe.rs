@@ -360,6 +360,10 @@ async fn prepare_python(ws: &Path, case: &SweCase, replay: bool) -> Result<()> {
     }
 
     for dep in python_live_install_packages(case) {
+        if crate::executor::tool_trust::verify(&ws.join("venv/bin/pip3")).is_err() {
+            eprintln!("[bench] workspace venv pip not engine-prepared — install skipped");
+            continue;
+        }
         let _ = std::process::Command::new(ws.join("venv/bin/pip3").to_str().unwrap_or("pip3"))
             .args(["install", "-q", dep])
             .current_dir(ws)

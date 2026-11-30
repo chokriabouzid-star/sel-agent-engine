@@ -300,6 +300,13 @@ impl SafeExecutor {
             }
             // v7.5.3: Safety Buffer  wait for OS file sync/cache invalidation
             std::thread::sleep(std::time::Duration::from_millis(50));
+            if let Err(e) = crate::executor::tool_trust::check_before_exec(
+                &self.workspace,
+                std::path::Path::new(&test_cmd[0]),
+            ) {
+                restore_guard.restore();
+                return MutationResult::Skipped(format!("mutation runner: {e}"));
+            }
             let mut cmd = tokio::process::Command::new(&test_cmd[0]);
             cmd.args(&test_cmd[1..])
                 .current_dir(&self.workspace)

@@ -94,17 +94,23 @@ impl Snapshot {
             }
             PythonInfraAction::CreateVenvAndInstallPytest => {
                 let _ = Command::new("python3")
-                    .args(["-m", "venv", "venv"])
+                    .args(["-m", "venv", "--clear", "venv"])
                     .current_dir(&self.workspace)
                     .output();
+                // البصمة تُؤخذ لحظة إنشاء المحرك للأداة، لا عند بدء الجلسة.
+                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
 
                 let _ = Command::new("venv/bin/pip")
                     .args(["install", "pytest", "-q"])
                     .current_dir(&self.workspace)
                     .output();
+                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
                 Ok(())
             }
             PythonInfraAction::InstallPytest => {
+                crate::executor::tool_trust::verify(&pip_bin).map_err(|e| {
+                    format!("REPLAY_ENV_MISMATCH: refusing to run untrusted venv pip: {e}")
+                })?;
                 let _ = Command::new(&pip_bin)
                     .args(["install", "pytest", "-q"])
                     .current_dir(&self.workspace)

@@ -43,24 +43,25 @@ fn lifecycle_1_timed_out_shell_process_must_be_killed() {
     let ws = fresh_ws("shell_orphan");
     let pid_file = ws.join("child.pid");
 
-    // Script records its own PID and sleeps for 30 seconds
-    let script_content = format!(
-        "#!/bin/sh\nsleep 30 &\necho $! > '{}'\nwait\n",
-        pid_file.display()
-    );
-    let script_path = ws.join("hang.sh");
+    // Fixture keeps the PID semantics exactly: it spawns a long-lived
+    // descendant, records THAT pid, then sleeps itself.
+    //
+    // `sh/bash` ليستا في ALLOWED_PROGRAMS و`./hang.sh` مرفوض بعد W1‑S1،
+    // فالمفسّر هو الطريق الشرعي. وقرار §7‑92(أ): يبقى `python3` لا `node`،
+    // وتُرفع المهلة إلى 3 ثوانٍ لأن بدء مفسّر Python يستغرق ~1s في هذه البيئة
+    // فيفقد السباق مع مهلة الـ1s. المهلة 3s ما زالت تقيس القتل نفسه.
+    let script_content = "import subprocess, sys, time\n\
+p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n\
+open('child.pid', 'w').write(str(p.pid))\n\
+time.sleep(60)\n";
+    let script_path = ws.join("hang.py");
     std::fs::write(&script_path, script_content).expect("write script");
 
-    use std::os::unix::fs::PermissionsExt;
-    let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&script_path, perms).unwrap();
-
-    // Executor with 1-second timeout
-    let exec = SafeExecutor::new(ws.clone(), 1);
+    // Executor with 3-second timeout (interpreter start-up ≈1s is not the subject)
+    let exec = SafeExecutor::new(ws.clone(), 3);
 
     let cmd = sel_agent::protocol::Cmd::Run {
-        command: format!("./{}", script_path.file_name().unwrap().to_str().unwrap()),
+        command: "python3 hang.py".to_string(),
     };
 
     let _ = block_on(exec.run(&cmd));

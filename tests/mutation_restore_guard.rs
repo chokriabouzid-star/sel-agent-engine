@@ -58,6 +58,8 @@ fn cancelled_mutation_check_restores_original_source() {
     let mut perms = std::fs::metadata(&fake_pytest).unwrap().permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(&fake_pytest, perms).unwrap();
+    // S1ب: أداة ينفّذها المحرك تُسجَّل بصمتها — وهذا هو الشرط الوحيد لتنفيذها.
+    sel_agent::executor::tool_trust::trust_workspace_toolchain(&ws);
 
     let ws_task = ws.clone();
     block_on(async move {

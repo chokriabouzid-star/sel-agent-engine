@@ -2,7 +2,6 @@ use crate::executor::node_builtins::{is_npm_install_builtin, is_pip_without_pack
 use crate::types::ExecResult;
 use anyhow::{anyhow, Result};
 use std::path::Path;
-use std::process::Command;
 
 pub const ALLOWED_PROGRAMS: &[&str] = &[
     "python3",
@@ -87,8 +86,7 @@ pub fn preflight_shell(
         return Ok(ShellPolicyDecision::Service { prog, args });
     }
 
-    let is_local_binary = prog.starts_with("./") || prog.starts_with("target/");
-    if is_local_binary || ALLOWED_PROGRAMS.contains(&prog.as_str()) {
+    if ALLOWED_PROGRAMS.contains(&prog.as_str()) {
         return Ok(ShellPolicyDecision::Execute { prog, args });
     }
 
@@ -155,12 +153,12 @@ fn replay_pip_mutation_policy(
     }
 
     let package = extract_pip_install_package(prog, args)?;
-    let import_name = python_import_name_for_package(&package);
 
-    if python_importable_in_workspace_venv(workspace, &import_name) {
+    // ن‑١٣: سؤال pip لا سؤال المفسّر — فحص وجود التوزيعة (dist-info) بلا spawn.
+    if crate::executor::tool_trust::dist_installed_in_workspace_venv(workspace, &package) {
         eprintln!(
-            "[TRACE] Replay mode: skipping '{}' because '{}' is already importable in workspace venv",
-            command, import_name
+            "[TRACE] Replay mode: skipping '{}' because '{}' is already installed in workspace venv",
+            command, package
         );
         Some(ShellPolicyDecision::Return(ExecResult::ok(format!(
             "Replay mode: skipped pip dependency mutation; package '{}' already available in workspace venv",
@@ -216,28 +214,6 @@ fn extract_pip_install_package(prog: &str, args: &[String]) -> Option<String> {
         return Some(arg.to_string());
     }
     None
-}
-
-fn python_import_name_for_package(package: &str) -> String {
-    package
-        .split(['=', '<', '>', '!', '~', '['])
-        .next()
-        .unwrap_or(package)
-        .replace('-', "_")
-}
-
-fn python_importable_in_workspace_venv(workspace: &Path, module: &str) -> bool {
-    let python = workspace.join("venv/bin/python3");
-    if !python.exists() {
-        return false;
-    }
-
-    Command::new(&python)
-        .args(["-c", &format!("import {}", module)])
-        .current_dir(workspace)
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
 }
 
 fn replay_python_venv_bootstrap_policy(
@@ -661,9 +637,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn replay_skips_pip_install_when_package_already_importable() {
+    fn replay_skips_pip_install_when_distribution_already_installed() {
+        // ن‑١٣: السلوك صار «هل التوزيعة مثبّتة؟» (dist-info، بلا spawn) لا
+        // «هل الاسم يُستورد؟». تُحاكى هنا تهيئة pip نفسها: dist-info فقط.
         let d = tempdir().expect("test setup/use should succeed");
-        let _python = write_fake_workspace_python(d.path(), &["pytest"]);
+        let sp = d.path().join("venv/lib/python3.12/site-packages");
+        std::fs::create_dir_all(sp.join("pytest-8.1.1.dist-info")).expect("test setup");
 
         let decision = preflight_shell("venv/bin/pip install pytest", d.path(), true)
             .expect("test setup/use should succeed");
@@ -677,6 +656,38 @@ mod tests {
                 );
             }
             _ => panic!("expected replay skip result"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replay_detects_distributions_whose_import_name_differs() {
+        let d = tempdir().expect("test setup");
+        let sp = d.path().join("venv/lib/python3.12/site-packages");
+        std::fs::create_dir_all(sp.join("PyYAML-6.0.dist-info")).expect("setup");
+        std::fs::create_dir_all(sp.join("python_jose-3.3.0.dist-info")).expect("setup");
+
+        for pkg in ["PyYAML", "python-jose", "pyyaml", "python_jose"] {
+            let decision = preflight_shell(&format!("venv/bin/pip install {pkg}"), d.path(), true)
+                .expect("decision");
+            match decision {
+                ShellPolicyDecision::Return(r) => assert!(
+                    r.success,
+                    "'{pkg}' should count as installed (PEP-503 normalisation)"
+                ),
+                _ => panic!("expected replay decision"),
+            }
+        }
+
+        // وغائبة ⇒ REPLAY_ENV_MISMATCH (لا تخطٍّ صامت)
+        let decision =
+            preflight_shell("venv/bin/pip install flask", d.path(), true).expect("decision");
+        match decision {
+            ShellPolicyDecision::Return(r) => {
+                assert!(!r.success);
+                assert!(r.stderr.contains("REPLAY_ENV_MISMATCH"));
+            }
+            _ => panic!("expected mismatch"),
         }
     }
 

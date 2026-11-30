@@ -65,6 +65,8 @@ fn mutation_timeout_kills_grandchild_and_honours_executor_timeout() {
     let mut perms = std::fs::metadata(&fake_pytest).unwrap().permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(&fake_pytest, perms).unwrap();
+    // S1ب: أداة ينفّذها المحرك تُسجَّل بصمتها — وهذا هو الشرط الوحيد لتنفيذها.
+    sel_agent::executor::tool_trust::trust_workspace_toolchain(&ws);
 
     // Executor timeout = 1s. Spec: per-mutant deadline = min(1, 30) = 1s.
     let exec = SafeExecutor::new(ws.clone(), 1);

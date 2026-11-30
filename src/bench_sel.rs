@@ -348,17 +348,22 @@ async fn prepare_python(
     }
     let pip = ws.join("venv/bin/pip3");
     let pip_str = pip.to_str().unwrap_or("pip3");
-    let _ = tokio::process::Command::new(pip_str)
-        .args(["install", "-q", "pytest"])
-        .current_dir(ws)
-        .output()
-        .await;
-    for dep in case.extra_deps {
+    if crate::executor::tool_trust::verify(&ws.join("venv/bin/pip3")).is_err() {
+        eprintln!("[bench] workspace venv not engine-prepared — pip steps skipped");
+    } else {
         let _ = tokio::process::Command::new(pip_str)
-            .args(["install", "-q", dep])
+            .args(["install", "-q", "pytest"])
             .current_dir(ws)
             .output()
             .await;
+        for dep in case.extra_deps {
+            let _ = tokio::process::Command::new(pip_str)
+                .args(["install", "-q", dep])
+                .current_dir(ws)
+                .output()
+                .await;
+        }
+        crate::executor::tool_trust::trust_workspace_toolchain(ws);
     }
     Ok(())
 }
