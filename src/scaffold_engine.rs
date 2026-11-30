@@ -129,8 +129,10 @@ async fn restore_python_venv_from_path(
         let mut missing_deps = vec![];
         for dep in extra_deps {
             let module_name = python_module_name_for_dep(dep);
+            // م‑١: لا ثقة تلقائية بمحتوى المساحة. إن لم تُطابق الأداة الكاشَ المتحقق ⇒ خطأ صريح.
             if crate::executor::tool_trust::verify(&workspace.join("venv/bin/python3")).is_err() {
-                crate::executor::tool_trust::trust_workspace_toolchain(workspace);
+                crate::executor::tool_trust::trust_only_if_matches_source(workspace, cached_venv)
+                    .map_err(|e| format!("REPLAY_ENV_MISMATCH: {e}"))?;
             }
             let out = tokio::process::Command::new("venv/bin/python3")
                 .args(["-c", &format!("import {}", module_name)])
@@ -514,6 +516,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
             created.push("venv".to_string());
 
             // 2) pytest — المحرك أنشأ الـvenv للتوّ ⇒ البصمة تُؤخذ الآن.
+            // SANCTIONED(creation): الثقة الأولى بعد إنشاء المحرك للـvenv.
             crate::executor::tool_trust::trust_workspace_toolchain(workspace);
             if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_err() {
                 println!("   ⚠  scaffold: venv pip untrusted — install step skipped");
@@ -538,7 +541,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
                 } else {
                     tokio::process::Command::new("true").output().await
                 };
-            crate::executor::tool_trust::trust_workspace_toolchain(workspace);
+            crate::executor::tool_trust::refresh_trusted(workspace);
 
             match pip_out {
                 Ok(o) if o.status.success() => {
@@ -587,7 +590,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
                         println!("   ⚠  scaffold: venv pip untrusted — extra deps skipped");
                         tokio::process::Command::new("true").output().await
                     };
-                crate::executor::tool_trust::trust_workspace_toolchain(workspace);
+                crate::executor::tool_trust::refresh_trusted(workspace);
                 match pip_out2 {
                     Ok(o) if o.status.success() => println!("   ✅ Extra deps installed"),
                     Ok(o) => println!(

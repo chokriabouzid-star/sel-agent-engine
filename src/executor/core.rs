@@ -39,6 +39,8 @@ pub struct SafeExecutor {
     allow_goal_test_writes: AtomicBool,
     broken_authorized_test_repair: AtomicBool,
     pub(crate) force_go_race: AtomicBool,
+    /// م‑٢: خدمات أُطلقت وتبقى تحت إشراف المحرك حتى نهاية المهمة (kill_on_drop عند الإسقاط).
+    service_children: std::sync::Mutex<Vec<tokio::process::Child>>,
 }
 
 fn shell_single_quote(s: &str) -> String {
@@ -65,6 +67,11 @@ fn normalize_shell_command(command: &str) -> Option<String> {
 
 impl SafeExecutor {
     pub fn new(workspace: PathBuf, timeout_secs: u64) -> Self {
+        // م‑٦: الثقة المحفوظة تُحمَّل هنا — مدخل واحد، ومن مخزن يملكه المحرك خارج المساحة.
+        let promoted = crate::executor::tool_trust::load_engine_store(&workspace);
+        if promoted > 0 {
+            println!("   🔐 trust store: {promoted} engine-prepared tool(s) restored");
+        }
         let oracle = WorkspaceOracle::new(workspace.clone());
         Self {
             workspace,
@@ -81,6 +88,7 @@ impl SafeExecutor {
             allow_goal_test_writes: AtomicBool::new(false),
             broken_authorized_test_repair: AtomicBool::new(false),
             force_go_race: AtomicBool::new(false),
+            service_children: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -249,20 +257,38 @@ impl SafeExecutor {
                     status.code()
                 )))
             }
-            // انقضت المهلة: العملية حيّة. نقتلها فوراً لأن الخدمة لا تُدار في هذا المسار،
-            // ونقول الحقيقة: بدأت ثم أُوقفت — لا «success».
+            // انقضت المهلة: العملية حيّة ⇒ تُشرَف لا تُعدَم (م‑٢).
+            // يُحتفظ بالمقبض في المحرك، و`kill_on_drop` يُنهيها عند نهاية المهمة لا بعد 800ms.
             _ => {
                 let pid = child.id().unwrap_or(0);
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                self.service_children.lock().unwrap().push(child);
                 Ok(ExecResult::ok(format!(
-                    "service '{}' started (pid {}) and was terminated after {}ms —                      this path does not supervise services, so no success is claimed",
+                    "service '{}' started (pid {}) and is supervised until task end (probe {}ms)",
                     prog,
                     pid,
                     grace.as_millis()
                 )))
             }
         }
+    }
+
+    /// م‑٢: إشراف — يُنهي كل الخدمات التي أُطلقت وتبقى حيّة. يُستدعى عند نهاية المهمة.
+    #[allow(dead_code)]
+    pub async fn shutdown_services(&self) {
+        let children: Vec<tokio::process::Child> = {
+            let mut g = self.service_children.lock().unwrap();
+            std::mem::take(&mut *g)
+        };
+        for mut c in children {
+            let _ = c.kill().await;
+            let _ = c.wait().await;
+        }
+    }
+
+    /// عدد الخدمات تحت الإشراف الآن (للمسابر وللاختبارات في هدف المكتبة).
+    #[allow(dead_code)]
+    pub fn supervised_services(&self) -> usize {
+        self.service_children.lock().unwrap().len()
     }
 
     pub fn safe_path(&self, path: &str) -> Result<PathBuf> {

@@ -1,0 +1,14 @@
+# مسبار §7‑97: هل `trust_for_tests` موجود في واجهة المكتبة؟
+# يُبنى بالعلم وبلا علم؛ البوابة تشترط: بلا علم ⇒ فشل تصريف، بالعلم ⇒ نجاح.
+[package]
+name = "api_probe"
+version = "0.0.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+sel-agent-engine = { path = "../.." }
+
+[features]
+with-hooks = ["sel-agent-engine/test-hooks"]

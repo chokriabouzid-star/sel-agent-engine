@@ -120,7 +120,8 @@ pub fn fingerprint(path: &Path) -> Option<String> {
 pub fn trust(path: &Path) -> Option<String> {
     let canon = std::fs::canonicalize(path).ok()?;
     let fp = fingerprint(path)?;
-    store().lock().unwrap().insert(canon, fp.clone());
+    store().lock().unwrap().insert(canon.clone(), fp.clone());
+    persist(&canon, &fp);
     Some(fp)
 }
 
@@ -132,6 +133,8 @@ pub fn verify(path: &Path) -> Result<(), String> {
         let s = store().lock().unwrap();
         s.get(&canon).cloned()
     };
+    // م‑٦: `verify` **لا يقرأ القرص**. التحميل عبر إعادة التشغيل يمرّ بمدخل واحد
+    // يملكه المحرك ويُشترط أن يكون المخزن خارج المساحة (`load_engine_store`).
     let Some(recorded) = recorded else {
         return Err(format!(
             "workspace tool '{}' is not engine-prepared (no fingerprint recorded)",
@@ -245,6 +248,158 @@ pub fn trust_workspace_toolchain(workspace: &Path) -> usize {
         }
     }
     n
+}
+
+/// م‑١: الثقة **من مصدر المحرك حصراً**. لكل أداة في المساحة، تُقارن بايتاتها ببايتات
+/// النظير نفسه تحت `source_root` (كاش متحقق، خارج المساحة). ما لا يطابق لا يُوثَّق.
+/// هذا يسدّ ثقب «أداة مزروعة قبل الاستعادة تُعتمد عند فشل verify».
+pub fn trust_only_if_matches_source(workspace: &Path, source_venv: &Path) -> Result<usize, String> {
+    if source_venv.starts_with(workspace) {
+        return Err(format!(
+            "trust source '{}' is inside the workspace — refusing (engine source must be external)",
+            source_venv.display()
+        ));
+    }
+    let mut trusted = 0usize;
+    let mut skipped = 0usize;
+    // `source_venv` هو دليل الـvenv نفسه (يحوي bin/)، فالمقارنة على المسار النسبي داخل bin/.
+    for (sub, src_sub) in [("venv/bin", "bin"), ("venv/Scripts", "Scripts")] {
+        let d = workspace.join(sub);
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_file() && !p.is_symlink() {
+                continue;
+            }
+            if !is_tool_name(&p.to_string_lossy()) {
+                continue;
+            }
+            let Some(name) = p.file_name() else {
+                skipped += 1;
+                continue;
+            };
+            let src = source_venv.join(src_sub).join(name);
+            match (fingerprint(&p), fingerprint(&src)) {
+                (Some(a), Some(b)) if a == b => {
+                    if trust(&p).is_some() {
+                        trusted += 1;
+                    }
+                }
+                _ => skipped += 1,
+            }
+        }
+    }
+    if trusted == 0 {
+        return Err(format!(
+            "no workspace tool matched the engine source '{}' ({skipped} skipped) — refusing to trust workspace content",
+            source_venv.display()
+        ));
+    }
+    Ok(trusted)
+}
+
+/// م‑١ (تكملة): تحديث بصمات **مسارات موثوقة سابقًا فقط** — لا يُضاف مسار جديد.
+/// يُستدعى بعد خطوة يشغّلها المحرك (تثبيت pip) فلا يصير كل ما يُسقطه مثبِّت موثوقًا تلقائيًا.
+pub fn refresh_trusted(workspace: &Path) -> usize {
+    let mut n = 0;
+    for dir in ["venv/bin", "venv/Scripts", "node_modules/.bin"] {
+        let d = workspace.join(dir);
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_file() && !p.is_symlink() {
+                continue;
+            }
+            let Ok(canon) = std::fs::canonicalize(&p) else {
+                continue;
+            };
+            let known = { store().lock().unwrap().contains_key(&canon) };
+            if known && trust(&p).is_some() {
+                n += 1
+            }
+        }
+    }
+    n
+}
+
+/// م‑٦: مخزن الثقة يعبر إعادة التشغيل، لكنه **ملف يملكه المحرك خارج المساحة**
+/// (`SEL_TRUST_STORE`). لا يُقبل مدخل منه إلا إذا طابقت بصمته الحالة الراهنة للملف.
+fn store_file() -> Option<PathBuf> {
+    let p = PathBuf::from(std::env::var_os("SEL_TRUST_STORE")?);
+    // م‑٦: مسار مطلق فقط — المسار النسبي يعتمد على CWD فيصير غير حتمي.
+    if !p.is_absolute() {
+        return None;
+    }
+    Some(p)
+}
+
+/// هل يقع مخزن الثقة **داخل** مساحة الوكيل؟ إن كان كذلك فهو قابل للتزوير بواسطة الوكيل.
+pub fn store_inside_workspace(workspace: &Path) -> bool {
+    let Some(f) = store_file() else { return false };
+    let ws = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let dir = f
+        .parent()
+        .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()));
+    matches!(dir, Some(d) if d.starts_with(&ws))
+}
+
+/// م‑٦: تحميل الثقة المحفوظة **عبر إعادة التشغيل** — مدخل واحد يملكه المحرك.
+/// يُرفض كليًّا إذا كان المخزن داخل المساحة، ولا يُرقّى أي مدخل لا يطابق بصمته الحيّة.
+pub fn load_engine_store(workspace: &Path) -> usize {
+    let Some(f) = store_file() else { return 0 };
+    if store_inside_workspace(workspace) {
+        eprintln!(
+            "   ⚠  trust store '{}' lives inside the agent workspace — persisted trust ignored",
+            f.display()
+        );
+        return 0;
+    }
+    let Ok(text) = std::fs::read_to_string(&f) else {
+        return 0;
+    };
+    let mut promoted = 0;
+    for (path, want) in text.lines().filter_map(|l| l.split_once('\t')) {
+        let p = Path::new(path);
+        if !is_inside(workspace, p) || !is_tool_name(path) {
+            continue;
+        }
+        if fingerprint(p).as_deref() == Some(want) {
+            store()
+                .lock()
+                .unwrap()
+                .insert(p.to_path_buf(), want.to_string());
+            promoted += 1;
+        }
+    }
+    promoted
+}
+
+fn persist(canon: &Path, fp: &str) {
+    let Some(f) = store_file() else { return };
+    if let Some(parent) = f.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let line = format!("{}\t{}\n", canon.display(), fp);
+    use std::io::Write;
+    if let Ok(mut fh) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&f)
+    {
+        let _ = fh.write_all(line.as_bytes());
+    }
+}
+
+/// م‑٥ / §7‑97: واجهة الاختبارات. الإنتاج لا يستدعيها، ووجودها مشروط بعلم `test-hooks`
+/// (أو بناء الاختبارات نفسه)؛ وبوابة CI تمنع استدعاءها خارج الاختبارات.
+#[cfg(any(test, feature = "test-hooks"))]
+#[allow(dead_code)]
+pub fn trust_for_tests(workspace: &Path) -> usize {
+    trust_workspace_toolchain(workspace)
 }
 
 /// حجم الثقة الحالية (للتشخيص والمسابر).

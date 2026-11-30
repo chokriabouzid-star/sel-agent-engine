@@ -1,3 +1,4 @@
+#![cfg(feature = "test-hooks")]
 //! W4 part 1 regression — `mutation_check` must not leak mutant test
 //! processes and must honour the executor timeout (capped at 30s).
 //!
@@ -66,7 +67,7 @@ fn mutation_timeout_kills_grandchild_and_honours_executor_timeout() {
     perms.set_mode(0o755);
     std::fs::set_permissions(&fake_pytest, perms).unwrap();
     // S1ب: أداة ينفّذها المحرك تُسجَّل بصمتها — وهذا هو الشرط الوحيد لتنفيذها.
-    sel_agent::executor::tool_trust::trust_workspace_toolchain(&ws);
+    sel_agent::executor::tool_trust::trust_for_tests(&ws);
 
     // Executor timeout = 1s. Spec: per-mutant deadline = min(1, 30) = 1s.
     let exec = SafeExecutor::new(ws.clone(), 1);

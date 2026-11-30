@@ -387,14 +387,16 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                     .output()
                     .await;
 
+                // SANCTIONED(creation): المحرك أنشأ الـvenv للتوّ.
+                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
                 let pip_bin = self.workspace.join("venv/bin/pip");
                 let _ = TCmd::new(pip_bin)
                     .args(["install", "pytest", "--quiet"])
                     .current_dir(&self.workspace)
                     .output()
                     .await;
-                // المحرك هو من أنشأ الـvenv وثبّت — هنا فقط تُسجَّل الثقة.
-                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
+                // بعد التثبيت: تحديث المعروف فقط (م‑1).
+                crate::executor::tool_trust::refresh_trusted(&self.workspace);
             }
 
             if self.workspace.join("venv/bin/pytest").exists() {

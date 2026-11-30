@@ -363,7 +363,7 @@ async fn prepare_python(
                 .output()
                 .await;
         }
-        crate::executor::tool_trust::trust_workspace_toolchain(ws);
+        crate::executor::tool_trust::refresh_trusted(ws);
     }
     Ok(())
 }

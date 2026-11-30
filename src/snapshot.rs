@@ -97,14 +97,15 @@ impl Snapshot {
                     .args(["-m", "venv", "--clear", "venv"])
                     .current_dir(&self.workspace)
                     .output();
-                // البصمة تُؤخذ لحظة إنشاء المحرك للأداة، لا عند بدء الجلسة.
+                // SANCTIONED(creation): المحرك أنشأ الـvenv للتوّ — الثقة الأولى مشروعة هنا فقط.
                 crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
 
                 let _ = Command::new("venv/bin/pip")
                     .args(["install", "pytest", "-q"])
                     .current_dir(&self.workspace)
                     .output();
-                crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
+                // بعد التثبيت: تحديث المعروف فقط، لا توثيق ما يُسقطه المثبِّت (م‑1).
+                crate::executor::tool_trust::refresh_trusted(&self.workspace);
                 Ok(())
             }
             PythonInfraAction::InstallPytest => {

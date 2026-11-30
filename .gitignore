@@ -65,3 +65,7 @@ src/*.bak*
 *.bak
 *.bak.*
 p0_*.patch
+
+# ci probe build artefacts (§7‑97 gate)
+/ci/api_probe/target
+/ci/api_probe/Cargo.lock

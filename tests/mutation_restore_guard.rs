@@ -1,3 +1,4 @@
+#![cfg(feature = "test-hooks")]
 //! W4 part 2 regression — cancelling `mutation_check` mid-run must restore
 //! the user's original source file.
 //!
@@ -59,7 +60,7 @@ fn cancelled_mutation_check_restores_original_source() {
     perms.set_mode(0o755);
     std::fs::set_permissions(&fake_pytest, perms).unwrap();
     // S1ب: أداة ينفّذها المحرك تُسجَّل بصمتها — وهذا هو الشرط الوحيد لتنفيذها.
-    sel_agent::executor::tool_trust::trust_workspace_toolchain(&ws);
+    sel_agent::executor::tool_trust::trust_for_tests(&ws);
 
     let ws_task = ws.clone();
     block_on(async move {

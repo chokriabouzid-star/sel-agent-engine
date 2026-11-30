@@ -1,3 +1,4 @@
+#![cfg(feature = "test-hooks")]
 // مسبر W1‑S1ب — G7/G7ب ⊘ · G8/G9 ✓ بشقّيهما · ن‑١٣ · يتيمات = 0
 // الحكم من ExecResult.success + stderr (لا من variant الـResult).
 use std::path::Path;
@@ -101,7 +102,7 @@ fn g8_g9_engine_generated_commands_still_pass() {
         "G8 before-trust venv/bin/pip install requests -> {}",
         judge(&run(&w2, "venv/bin/pip install requests"))
     );
-    sel_agent::executor::tool_trust::trust_workspace_toolchain(&w2);
+    sel_agent::executor::tool_trust::trust_for_tests(&w2);
     println!(
         "G8 after-trust  venv/bin/pip install requests -> {}",
         judge(&run(&w2, "venv/bin/pip install requests"))
@@ -131,7 +132,7 @@ fn legit_engine_prepared_tool_passes() {
     // G8/شق الـspawn: أداة يجهّزها المحرك تمرّ بعد تسجيل بصمتها
     let w = ws("prep");
     make_exec(&w.join("venv/bin/python3"), "#!/bin/sh\necho PREPARED\n");
-    let n = sel_agent::executor::tool_trust::trust_workspace_toolchain(&w);
+    let n = sel_agent::executor::tool_trust::trust_for_tests(&w);
     println!("registered = {n}");
     println!(
         "PREP venv/bin/python3 x.py -> {}",
@@ -169,7 +170,7 @@ fn debug_python3_runs() {
 fn engine_generated_pytest_form_passes_after_preparation() {
     let w = ws("g9b");
     make_exec(&w.join("venv/bin/pytest"), "#!/bin/sh\nexit 0\n");
-    sel_agent::executor::tool_trust::trust_workspace_toolchain(&w);
+    sel_agent::executor::tool_trust::trust_for_tests(&w);
     println!(
         "G9ب المولَّد venv/bin/pytest -q -> {}",
         judge(&run(&w, "venv/bin/pytest -q"))
