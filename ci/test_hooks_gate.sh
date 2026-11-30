@@ -39,16 +39,17 @@ grep -q '^test-hooks = \[\]' Cargo.toml && ok "test-hooks = [] (بلا تبعي�
 
 say "== 5) الاختبارات المحمية: لا تصير فارغة بصمت =="
 LIST=$(cargo test --quiet --features test-hooks --test s1b_probe --test mutation_lifecycle_safety \
-        --test mutation_restore_guard --test v3_invariants --test v3_service_live -- --list 2>/dev/null)
+        --test mutation_restore_guard --test v3_invariants --test v3_service_live \
+        --test permit2_invariants -- --list 2>/dev/null)
 N=$(printf '%s\n' "$LIST" | grep -c ': test$')
 EXPECTED=0
-for t in s1b_probe mutation_lifecycle_safety mutation_restore_guard v3_invariants v3_service_live; do
+for t in s1b_probe mutation_lifecycle_safety mutation_restore_guard v3_invariants v3_service_live permit2_invariants; do
   C=$(cargo test --quiet --features test-hooks --test "$t" -- --list 2>/dev/null | grep -c ': test$')
   say "     $t: $C"
   [ "$C" -gt 0 ] || bad "$t صار فارغًا بالعلم مفعّلًا"
   EXPECTED=$((EXPECTED + C))
 done
-[ "$N" -eq "$EXPECTED" ] && [ "$EXPECTED" -ge 14 ] && ok "مجموع الاختبارات المحمية = $EXPECTED (≥14)" \
+[ "$N" -eq "$EXPECTED" ] && [ "$EXPECTED" -ge 17 ] && ok "مجموع الاختبارات المحمية = $EXPECTED (≥17)" \
   || bad "المجموع $EXPECTED غير مطابق أو أقل من الحد"
 
 say "== الخلاصة =="
