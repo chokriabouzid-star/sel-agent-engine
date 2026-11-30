@@ -141,3 +141,38 @@ fn lifecycle_2_timed_out_node_test_runner_must_be_killed() {
         }
     }
 }
+
+
+/// الضبط الإيجابي: يُثبت أن التركيبة تُنتج ابنًا حيًّا فعلًا — فلا يكون الأخضر جوفًا.
+#[test]
+#[cfg(unix)]
+fn lifecycle_fixture_is_not_vacuous() {
+    let ws = fresh_ws("control");
+    let pid_file = ws.join("child.pid");
+    let fixture = "import subprocess, sys, time\n".to_string()
+        + "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        + &format!("open('{}', 'w').write(str(p.pid))\n", pid_file.display())
+        + "time.sleep(60)\n";
+    std::fs::write(ws.join("hang.py"), fixture).expect("write fixture");
+
+    let mut child = std::process::Command::new("python3")
+        .arg("hang.py")
+        .current_dir(&ws)
+        .spawn()
+        .expect("spawn fixture");
+
+    std::thread::sleep(Duration::from_millis(900));
+    let recorded: u32 = std::fs::read_to_string(&pid_file)
+        .expect("fixture did not record a descendant PID")
+        .trim()
+        .parse()
+        .expect("fixture recorded an invalid descendant PID");
+    let alive = is_process_alive(recorded);
+    println!("CONTROL: الابن المسجَّل {recorded} حيّ بعد 0.9s = {alive}");
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &recorded.to_string()])
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(alive, "التركيبة جوفاء: الابن لم يكن حيًّا — الأخضر لا يقيس شيئًا");
+}
