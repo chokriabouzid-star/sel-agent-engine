@@ -142,7 +142,6 @@ fn lifecycle_2_timed_out_node_test_runner_must_be_killed() {
     }
 }
 
-
 /// الضبط الإيجابي: يُثبت أن التركيبة تُنتج ابنًا حيًّا فعلًا — فلا يكون الأخضر جوفًا.
 #[test]
 #[cfg(unix)]
