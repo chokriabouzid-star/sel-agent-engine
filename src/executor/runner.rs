@@ -1,9 +1,9 @@
 use crate::executor::autofix::*;
 use crate::executor::core::*;
+use crate::executor::env_policy::{self, Class};
 use crate::executor::parsers::*;
 use crate::types::ExecResult;
 use anyhow::Result;
-use tokio::process::Command as TCmd;
 
 fn capture_stderr(combined: &str, max_chars: usize) -> String {
     if combined.len() <= max_chars {
@@ -54,7 +54,7 @@ impl SafeExecutor {
             };
             resolve_manifest_path_args(&mut cargo_args, &self.workspace);
 
-            let mut cmd = TCmd::new("cargo");
+            let mut cmd = env_policy::tokio_cmd(Class::Agent, "cargo");
             cmd.args(&cargo_args).current_dir(&rust_ws);
 
             if self.replay_mode {
@@ -173,7 +173,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                 );
                 autofix_active = true;
 
-                let init_out = TCmd::new("go")
+                let init_out = env_policy::tokio_cmd(Class::Agent, "go")
                     .args(["mod", "init", &mod_name])
                     .current_dir(&self.workspace)
                     .output()
@@ -190,7 +190,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
             }
 
             if self.workspace.join("go.mod").exists() {
-                let _ = TCmd::new("go")
+                let _ = env_policy::tokio_cmd(Class::Agent, "go")
                     .args(["mod", "tidy"])
                     .current_dir(&self.workspace)
                     .output()
@@ -205,7 +205,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                 args.insert(1, "-race".to_string());
                 eprintln!("[TRACE] P0: injected -race -> go {}", args.join(" "));
             }
-            let mut go_cmd = TCmd::new("go");
+            let mut go_cmd = env_policy::tokio_cmd(Class::Agent, "go");
             go_cmd.args(&args).current_dir(&self.workspace);
             let out = match crate::executor::process::output_with_timeout(
                 &mut go_cmd,
@@ -260,7 +260,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
         {
             let mut autofix_active = false;
 
-            let mut node_cmd = TCmd::new(&prog);
+            let mut node_cmd = env_policy::tokio_cmd(Class::Agent, &prog);
             node_cmd.args(&args).current_dir(&self.workspace);
             let mut out = match crate::executor::process::output_with_timeout(
                 &mut node_cmd,
@@ -302,7 +302,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                                 println!("   ⚡ QuickFix: npm install {}", module);
                                 autofix_active = true;
 
-                                let _ = TCmd::new("npm")
+                                let _ = env_policy::tokio_cmd(Class::Agent, "npm")
                                     // FIX H-04: --ignore-scripts prevents lifecycle script execution
                                     .args([
                                         "install",
@@ -315,7 +315,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                                     .output()
                                     .await;
 
-                                let mut retry_cmd = TCmd::new(&prog);
+                                let mut retry_cmd = env_policy::tokio_cmd(Class::Agent, &prog);
                                 retry_cmd.args(&args).current_dir(&self.workspace);
                                 out = match crate::executor::process::output_with_timeout(
                                     &mut retry_cmd,
@@ -381,7 +381,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                 println!("   ⚡ AutoFix: creating venv and installing pytest...");
                 autofix_active = true;
 
-                let _ = TCmd::new("python3")
+                let _ = env_policy::tokio_cmd(Class::Agent, "python3")
                     .args(["-m", "venv", "venv"])
                     .current_dir(&self.workspace)
                     .output()
@@ -390,7 +390,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                 // SANCTIONED(creation): المحرك أنشأ الـvenv للتوّ.
                 crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
                 let pip_bin = self.workspace.join("venv/bin/pip");
-                let _ = TCmd::new(pip_bin)
+                let _ = env_policy::tokio_cmd(Class::Agent, pip_bin)
                     .args(["install", "pytest", "--quiet"])
                     .current_dir(&self.workspace)
                     .output()
@@ -407,11 +407,11 @@ test result: ok. 0 passed; 0 failed; 0 ignored
             let py = self.workspace.join("venv/bin/python");
 
             let mut cmd = if py3.exists() {
-                let mut c = TCmd::new(&py3);
+                let mut c = env_policy::tokio_cmd(Class::Agent, &py3);
                 c.arg("-m").arg("pytest");
                 c
             } else if py.exists() {
-                let mut c = TCmd::new(&py);
+                let mut c = env_policy::tokio_cmd(Class::Agent, &py);
                 c.arg("-m").arg("pytest");
                 c
             } else if self.replay_mode && wants_workspace_venv {
@@ -419,11 +419,11 @@ test result: ok. 0 passed; 0 failed; 0 ignored
                     "REPLAY_ENV_MISMATCH: recorded target requires venv/bin/pytest but no workspace/cached venv is available".to_string()
                 ));
             } else if final_prog == "pytest" || final_prog == "venv/bin/pytest" {
-                let mut c = TCmd::new("python3");
+                let mut c = env_policy::tokio_cmd(Class::Agent, "python3");
                 c.arg("-m").arg("pytest");
                 c
             } else {
-                TCmd::new(&final_prog)
+                env_policy::tokio_cmd(Class::Agent, &final_prog)
             };
 
             cmd.args(&args)
@@ -548,11 +548,12 @@ mod p0_behavioral_tests {
     //! Real-toolchain regression coverage for P0:
     //! (a) force_go_race flips a racy-but-passing Go suite into a detector failure;
     //! (b) a runner timeout comes back as Ok(ExecResult::fail) — repairable — not Err.
+    use crate::executor::env_policy::{self, Class};
     use crate::executor::SafeExecutor;
     use std::path::PathBuf;
 
     fn tool_available(tool: &str, arg: &str) -> bool {
-        std::process::Command::new(tool)
+        env_policy::std_cmd(Class::Agent, tool)
             .arg(arg)
             .output()
             .map(|o| o.status.success())

@@ -1,3 +1,4 @@
+use crate::executor::env_policy::{self, Class};
 use std::sync::LazyLock;
 
 #[allow(dead_code)]
@@ -10,7 +11,7 @@ pub fn go_compile_check(workspace: &std::path::Path) -> Option<String> {
         return None;
     }
     eprintln!("[TRACE] go_compile_check: running...");
-    let out = std::process::Command::new("go")
+    let out = env_policy::std_cmd(Class::Agent, "go")
         .args(["test", "-run=^$", "-count=1"])
         .current_dir(workspace)
         .output()
@@ -32,7 +33,7 @@ pub fn python_syntax_check(file: &std::path::Path) -> Option<String> {
     eprintln!("[TRACE] python_syntax_check: checking {}", file_str);
 
     // Use python3 -m py_compile which is stdlib (no pip needed)
-    let out = std::process::Command::new("python3")
+    let out = env_policy::std_cmd(Class::Agent, "python3")
         .args(["-m", "py_compile", &file_str])
         .output()
         .ok()?;

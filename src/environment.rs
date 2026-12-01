@@ -1,4 +1,4 @@
-use std::process::Command;
+use crate::executor::env_policy::{self, Class};
 
 #[derive(Debug, Clone)]
 pub struct PythonInfo {
@@ -97,16 +97,19 @@ impl EnvironmentCapabilities {
 
 fn probe_python() -> Option<PythonInfo> {
     for cmd in &["python3", "python"] {
-        if let Ok(out) = Command::new(cmd).arg("--version").output() {
+        if let Ok(out) = env_policy::std_cmd(Class::Infra, cmd)
+            .arg("--version")
+            .output()
+        {
             if out.status.success() {
                 let raw = String::from_utf8_lossy(&out.stdout);
                 let version = raw.trim().to_string();
-                let venv = Command::new(cmd)
+                let venv = env_policy::std_cmd(Class::Infra, cmd)
                     .args(["-m", "venv", "--help"])
                     .output()
                     .map(|o| o.status.success())
                     .unwrap_or(false);
-                let pip = Command::new(cmd)
+                let pip = env_policy::std_cmd(Class::Infra, cmd)
                     .args(["-m", "pip", "--version"])
                     .output()
                     .map(|o| o.status.success())
@@ -124,16 +127,20 @@ fn probe_python() -> Option<PythonInfo> {
 }
 
 fn probe_tool(cmd: &str, args: &[&str]) -> Option<ToolInfo> {
-    Command::new(cmd).args(args).output().ok().and_then(|out| {
-        if out.status.success() {
-            let raw = String::from_utf8_lossy(&out.stdout);
-            let version = raw.lines().next().unwrap_or("?").trim().to_string();
-            Some(ToolInfo {
-                cmd: cmd.to_string(),
-                version,
-            })
-        } else {
-            None
-        }
-    })
+    env_policy::std_cmd(Class::Infra, cmd)
+        .args(args)
+        .output()
+        .ok()
+        .and_then(|out| {
+            if out.status.success() {
+                let raw = String::from_utf8_lossy(&out.stdout);
+                let version = raw.lines().next().unwrap_or("?").trim().to_string();
+                Some(ToolInfo {
+                    cmd: cmd.to_string(),
+                    version,
+                })
+            } else {
+                None
+            }
+        })
 }

@@ -2,6 +2,7 @@
 // Phase 1:    LLM   100%
 // Pipeline: ScaffoldEngine::prepare()  LLM::plan_logic_only()  Executor::run()
 
+use crate::executor::env_policy::{self, Class};
 use crate::goal_parser;
 use std::path::Path;
 
@@ -134,7 +135,7 @@ async fn restore_python_venv_from_path(
                 crate::executor::tool_trust::trust_only_if_matches_source(workspace, cached_venv)
                     .map_err(|e| format!("REPLAY_ENV_MISMATCH: {e}"))?;
             }
-            let out = tokio::process::Command::new("venv/bin/python3")
+            let out = env_policy::tokio_cmd(Class::Infra, "venv/bin/python3")
                 .args(["-c", &format!("import {}", module_name)])
                 .current_dir(workspace)
                 .output()
@@ -170,7 +171,7 @@ async fn restore_python_venv_from_path(
             pip_args.extend(extra_refs);
             crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip"))
                 .map_err(|e| format!("scaffold: untrusted venv pip: {e}"))?;
-            let _ = tokio::process::Command::new("venv/bin/pip")
+            let _ = env_policy::tokio_cmd(Class::Infra, "venv/bin/pip")
                 .args(&pip_args)
                 .current_dir(workspace)
                 .output()
@@ -295,7 +296,7 @@ async fn prepare_from_cache(workspace: &Path, goal: &str) -> ScaffoldResult {
                         let extra_refs: Vec<&str> =
                             missing_deps.iter().map(|s| s.as_str()).collect();
                         args.extend(extra_refs);
-                        let _ = tokio::process::Command::new("npm")
+                        let _ = env_policy::tokio_cmd(Class::Infra, "npm")
                             .args(&args)
                             .current_dir(workspace)
                             .output()
@@ -314,11 +315,11 @@ async fn prepare_from_cache(workspace: &Path, goal: &str) -> ScaffoldResult {
                 if let Some(parent) = cached_nm.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                let _ = tokio::process::Command::new("rm")
+                let _ = env_policy::tokio_cmd(Class::Infra, "rm")
                     .args(["-rf", cached_nm.to_str().unwrap_or_default()])
                     .output()
                     .await;
-                let _ = tokio::process::Command::new("cp")
+                let _ = env_policy::tokio_cmd(Class::Infra, "cp")
                     .args(["-R", "node_modules", cached_nm.to_str().unwrap_or_default()])
                     .current_dir(workspace)
                     .output()
@@ -436,7 +437,7 @@ async fn scaffold_typescript(workspace: &Path, extra_deps: &[String]) -> Scaffol
                 tokio::time::sleep(tokio::time::Duration::from_secs(attempt as u64)).await;
             }
 
-            let out = tokio::process::Command::new("npm")
+            let out = env_policy::tokio_cmd(Class::Infra, "npm")
                 .args(&npm_args)
                 .current_dir(workspace)
                 .output()
@@ -505,7 +506,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
     let venv = workspace.join("venv");
     if !venv.exists() {
         println!("   📦 Creating venv...");
-        let out = tokio::process::Command::new("python3")
+        let out = env_policy::tokio_cmd(Class::Infra, "python3")
             .args(["-m", "venv", "venv"])
             .current_dir(workspace)
             .output()
@@ -523,7 +524,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
             }
             let pip_out =
                 if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_ok() {
-                    tokio::process::Command::new("venv/bin/pip")
+                    env_policy::tokio_cmd(Class::Infra, "venv/bin/pip")
                         .args([
                             "install",
                             "pytest==8.1.1",
@@ -539,7 +540,7 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
                         .output()
                         .await
                 } else {
-                    tokio::process::Command::new("true").output().await
+                    env_policy::tokio_cmd(Class::Infra, "true").output().await
                 };
             crate::executor::tool_trust::refresh_trusted(workspace);
 
@@ -581,14 +582,14 @@ async fn scaffold_python(workspace: &Path, extra_deps: &[String]) -> ScaffoldRes
                 let pip_out2 =
                     if crate::executor::tool_trust::verify(&workspace.join("venv/bin/pip")).is_ok()
                     {
-                        tokio::process::Command::new("venv/bin/pip")
+                        env_policy::tokio_cmd(Class::Infra, "venv/bin/pip")
                             .args(&pip_args)
                             .current_dir(workspace)
                             .output()
                             .await
                     } else {
                         println!("   ⚠  scaffold: venv pip untrusted — extra deps skipped");
-                        tokio::process::Command::new("true").output().await
+                        env_policy::tokio_cmd(Class::Infra, "true").output().await
                     };
                 crate::executor::tool_trust::refresh_trusted(workspace);
                 match pip_out2 {

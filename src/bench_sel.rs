@@ -7,6 +7,7 @@ static RE_ANSI: LazyLock<regex::Regex> =
 // Internal benchmark covering all v8.4 capabilities
 // 10 core cases + 2 system checks
 
+use crate::executor::env_policy::{self, Class};
 use anyhow::Result;
 use colored::Colorize;
 use std::fs;
@@ -340,7 +341,7 @@ async fn prepare_python(
     }
     let venv = ws.join("venv");
     if !venv.exists() {
-        let _ = tokio::process::Command::new("python3")
+        let _ = env_policy::tokio_cmd(Class::Infra, "python3")
             .args(["-m", "venv", "venv"])
             .current_dir(ws)
             .output()
@@ -351,13 +352,13 @@ async fn prepare_python(
     if crate::executor::tool_trust::verify(&ws.join("venv/bin/pip3")).is_err() {
         eprintln!("[bench] workspace venv not engine-prepared — pip steps skipped");
     } else {
-        let _ = tokio::process::Command::new(pip_str)
+        let _ = env_policy::tokio_cmd(Class::Infra, pip_str)
             .args(["install", "-q", "pytest"])
             .current_dir(ws)
             .output()
             .await;
         for dep in case.extra_deps {
-            let _ = tokio::process::Command::new(pip_str)
+            let _ = env_policy::tokio_cmd(Class::Infra, pip_str)
                 .args(["install", "-q", dep])
                 .current_dir(ws)
                 .output()
@@ -370,7 +371,7 @@ async fn prepare_python(
 
 async fn prepare_go(ws: &Path) {
     if !ws.join("go.mod").exists() {
-        let _ = tokio::process::Command::new("go")
+        let _ = env_policy::tokio_cmd(Class::Infra, "go")
             .args(["mod", "init", "sel_bench"])
             .current_dir(ws)
             .output()
@@ -420,7 +421,7 @@ async fn prepare_typescript(ws: &Path) {
         let _ = fs::write(ws.join("tsconfig.json"), tsconfig);
         let _ = fs::write(ws.join("jest.config.js"), jest);
     }
-    let _ = tokio::process::Command::new("npm")
+    let _ = env_policy::tokio_cmd(Class::Infra, "npm")
         .args(["install", "--silent"])
         .current_dir(ws)
         .output()

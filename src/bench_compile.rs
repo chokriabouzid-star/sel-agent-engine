@@ -1,6 +1,7 @@
 // src/bench_compile.rs  SEL Bench Compile Suite v1.1
 // : operator precedence, content verification, mutation requirement
 
+use crate::executor::env_policy::{self, Class};
 use std::path::Path;
 
 pub struct CompileCase {
@@ -375,7 +376,7 @@ fn setup_python_syntax_then_logic(ws: &Path) {
 }
 
 fn go_mod_init(ws: &Path) {
-    let _ = std::process::Command::new("go")
+    let _ = env_policy::std_cmd(Class::Infra, "go")
         .args(["mod", "init", "gotest"])
         .current_dir(ws)
         .output();

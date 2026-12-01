@@ -1,5 +1,6 @@
 // src/agent.rs  v1.3: State Machine
 
+use crate::executor::env_policy::{self, Class};
 use crate::{
     executor::SafeExecutor,
     protocol::Cmd,
@@ -326,7 +327,7 @@ impl Agent {
 
         // FIX H-05: only commit scaffold_baseline if workspace has no HEAD yet
         // Avoids polluting user's existing git history
-        let has_head = std::process::Command::new("git")
+        let has_head = env_policy::std_cmd(Class::Infra, "git")
             .env("LC_ALL", "C")
             .env("LANG", "C")
             .args(["rev-parse", "HEAD"])
@@ -336,32 +337,32 @@ impl Agent {
             .unwrap_or(false);
 
         if !has_head {
-            let _ = std::process::Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env("LC_ALL", "C")
                 .env("LANG", "C")
                 .args(["init", "-q"])
                 .current_dir(&ws)
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env("LC_ALL", "C")
                 .env("LANG", "C")
                 .args(["config", "user.name", "SEL Agent"])
                 .current_dir(&ws)
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env("LC_ALL", "C")
                 .env("LANG", "C")
                 .args(["config", "user.email", "sel@local.test"])
                 .current_dir(&ws)
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env("LC_ALL", "C")
                 .env("LANG", "C")
                 .arg("add")
                 .arg(".")
                 .current_dir(&ws)
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env("LC_ALL", "C")
                 .env("LANG", "C")
                 .args(["commit", "-m", "scaffold_baseline", "--allow-empty"])

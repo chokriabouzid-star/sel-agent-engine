@@ -2,6 +2,7 @@ pub mod autofix;
 pub mod bench_bugs;
 pub mod compile;
 pub mod core;
+pub mod env_policy;
 pub mod file_ops;
 pub mod mutation;
 pub mod node_builtins;

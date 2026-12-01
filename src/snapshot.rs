@@ -2,8 +2,8 @@
 // Workspace snapshots that preserve the CURRENT worktree for repair attempts.
 // The stash acts as a backup copy only; the worktree stays intact after take().
 
+use crate::executor::env_policy::{self, Class};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Tracks the result of the stash operation to prevent ambiguous None handling.
@@ -29,7 +29,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     fn resolve_stash_ref(workspace: &Path, tag: &str) -> Option<String> {
-        let out = Command::new("git")
+        let out = env_policy::std_cmd(Class::Infra, "git")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -93,14 +93,14 @@ impl Snapshot {
                 })
             }
             PythonInfraAction::CreateVenvAndInstallPytest => {
-                let _ = Command::new("python3")
+                let _ = env_policy::std_cmd(Class::Infra, "python3")
                     .args(["-m", "venv", "--clear", "venv"])
                     .current_dir(&self.workspace)
                     .output();
                 // SANCTIONED(creation): المحرك أنشأ الـvenv للتوّ — الثقة الأولى مشروعة هنا فقط.
                 crate::executor::tool_trust::trust_workspace_toolchain(&self.workspace);
 
-                let _ = Command::new("venv/bin/pip")
+                let _ = env_policy::std_cmd(Class::Infra, "venv/bin/pip")
                     .args(["install", "pytest", "-q"])
                     .current_dir(&self.workspace)
                     .output();
@@ -112,7 +112,7 @@ impl Snapshot {
                 crate::executor::tool_trust::verify(&pip_bin).map_err(|e| {
                     format!("REPLAY_ENV_MISMATCH: refusing to run untrusted venv pip: {e}")
                 })?;
-                let _ = Command::new(&pip_bin)
+                let _ = env_policy::std_cmd(Class::Infra, &pip_bin)
                     .args(["install", "pytest", "-q"])
                     .current_dir(&self.workspace)
                     .output();
@@ -126,7 +126,7 @@ impl Snapshot {
     }
 
     fn git_reset_clean(workspace: &Path) {
-        let _ = Command::new("git")
+        let _ = env_policy::std_cmd(Class::Infra, "git")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -135,7 +135,7 @@ impl Snapshot {
             .args(["reset", "--hard"])
             .current_dir(workspace)
             .output();
-        let _ = Command::new("git")
+        let _ = env_policy::std_cmd(Class::Infra, "git")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -164,7 +164,7 @@ impl Snapshot {
 
         // Ensure it's a git repo
         if !workspace.join(".git").exists() {
-            let _ = Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
@@ -188,7 +188,7 @@ impl Snapshot {
         }
 
         // Ensure there is at least one commit so stash/reset work correctly
-        let has_head = Command::new("git")
+        let has_head = env_policy::std_cmd(Class::Infra, "git")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -201,7 +201,7 @@ impl Snapshot {
             .unwrap_or(false);
 
         if !has_head {
-            let _ = Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
@@ -210,7 +210,7 @@ impl Snapshot {
                 .args(["config", "user.name", "SEL Agent"])
                 .current_dir(workspace)
                 .output();
-            let _ = Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
@@ -219,7 +219,7 @@ impl Snapshot {
                 .args(["config", "user.email", "sel@local.test"])
                 .current_dir(workspace)
                 .output();
-            let _ = Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
@@ -228,7 +228,7 @@ impl Snapshot {
                 .args(["add", "."])
                 .current_dir(workspace)
                 .output();
-            let _ = Command::new("git")
+            let _ = env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
@@ -262,7 +262,7 @@ impl Snapshot {
             };
         }
 
-        let output = Command::new("git")
+        let output = env_policy::std_cmd(Class::Infra, "git")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -290,7 +290,7 @@ impl Snapshot {
                     // Stash succeeded — verify the ref exists
                     if let Some(stash_ref) = Self::resolve_stash_ref(workspace, &tag) {
                         // Re-apply so worktree stays intact for repair code
-                        let apply_out = Command::new("git")
+                        let apply_out = env_policy::std_cmd(Class::Infra, "git")
                             .env_remove("GIT_INDEX_FILE")
                             .env_remove("GIT_DIR")
                             .env_remove("GIT_WORK_TREE")
@@ -373,7 +373,7 @@ impl Snapshot {
                 // Verify stash ref still exists before reset
                 if let Some(stash_ref) = Self::resolve_stash_ref(&self.workspace, tag) {
                     Self::git_reset_clean(&self.workspace);
-                    let _ = Command::new("git")
+                    let _ = env_policy::std_cmd(Class::Infra, "git")
                         .env_remove("GIT_INDEX_FILE")
                         .env_remove("GIT_DIR")
                         .env_remove("GIT_WORK_TREE")
@@ -383,7 +383,7 @@ impl Snapshot {
                         .arg(&stash_ref)
                         .current_dir(&self.workspace)
                         .output();
-                    let _ = Command::new("git")
+                    let _ = env_policy::std_cmd(Class::Infra, "git")
                         .env_remove("GIT_INDEX_FILE")
                         .env_remove("GIT_DIR")
                         .env_remove("GIT_WORK_TREE")
@@ -423,7 +423,7 @@ impl Snapshot {
 
         if let StashState::Stashed { tag } = &self.stash_state {
             if let Some(stash_ref) = Self::resolve_stash_ref(&self.workspace, tag) {
-                let _ = Command::new("git")
+                let _ = env_policy::std_cmd(Class::Infra, "git")
                     .env_remove("GIT_INDEX_FILE")
                     .env_remove("GIT_DIR")
                     .env_remove("GIT_WORK_TREE")
@@ -456,7 +456,7 @@ impl Drop for Snapshot {
             StashState::Stashed { tag } => {
                 if let Some(stash_ref) = Self::resolve_stash_ref(&self.workspace, tag) {
                     Self::git_reset_clean(&self.workspace);
-                    let _ = Command::new("git")
+                    let _ = env_policy::std_cmd(Class::Infra, "git")
                         .env_remove("GIT_INDEX_FILE")
                         .env_remove("GIT_DIR")
                         .env_remove("GIT_WORK_TREE")
@@ -466,7 +466,7 @@ impl Drop for Snapshot {
                         .arg(&stash_ref)
                         .current_dir(&self.workspace)
                         .output();
-                    let _ = Command::new("git")
+                    let _ = env_policy::std_cmd(Class::Infra, "git")
                         .env_remove("GIT_INDEX_FILE")
                         .env_remove("GIT_DIR")
                         .env_remove("GIT_WORK_TREE")
@@ -504,7 +504,7 @@ mod snapshot_tests {
 
     fn make_git_repo(dir: &std::path::Path) {
         let run = |args: &[&str]| {
-            Command::new("git")
+            env_policy::std_cmd(Class::Infra, "git")
                 .env_remove("GIT_INDEX_FILE")
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")

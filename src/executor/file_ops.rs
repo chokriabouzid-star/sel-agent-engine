@@ -705,6 +705,7 @@ mod file_ops_tests {
 
 #[cfg(test)]
 mod p1_go_escaped_quotes_write_tests {
+    use crate::executor::env_policy::{self, Class};
     use crate::executor::sanitizers::P1_GO_FIXTURE;
     use crate::executor::SafeExecutor;
 
@@ -734,7 +735,7 @@ mod p1_go_escaped_quotes_write_tests {
         );
 
         // Full compile assertion only when a Go toolchain exists (compile check shells out to `go`).
-        let go_available = std::process::Command::new("go")
+        let go_available = env_policy::std_cmd(Class::Agent, "go")
             .arg("version")
             .output()
             .map(|o| o.status.success())

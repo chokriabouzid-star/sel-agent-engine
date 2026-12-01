@@ -6,6 +6,7 @@
 //! The fingerprint is a lookup key, NOT a reproducibility proof. The manifest
 //! documents what was resolved; it does not guarantee identical resolution later.
 
+use crate::executor::env_policy::{self, Class};
 use serde::{Deserialize, Serialize};
 use std::env::consts::{ARCH, OS};
 use std::path::{Path, PathBuf};
@@ -231,7 +232,7 @@ async fn run_checked(
     what: &str,
     deadline: Duration,
 ) -> Result<std::process::Output, String> {
-    let mut cmd = tokio::process::Command::new(program);
+    let mut cmd = env_policy::tokio_cmd(Class::Infra, program);
     cmd.args(args).current_dir(cwd).env("PYTHONNOUSERSITE", "1");
     let out = crate::executor::process::output_with_timeout(&mut cmd, deadline)
         .await
@@ -259,7 +260,7 @@ async fn run_checked(
 /// fingerprint because a venv is not portable across Python minor versions
 /// (compiled wheels are ABI-tagged).
 pub fn detect_python_tag(python_bin: &Path) -> Result<String, String> {
-    let out = std::process::Command::new(python_bin)
+    let out = env_policy::std_cmd(Class::Infra, python_bin)
         .args([
             "-c",
             "import sys; print(f'py{sys.version_info[0]}{sys.version_info[1]}')",

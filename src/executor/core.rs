@@ -1,3 +1,4 @@
+use crate::executor::env_policy::{self, Class};
 use crate::executor::run_policy::{preflight_shell, ShellPolicyDecision};
 use crate::protocol::Cmd;
 use crate::types::ExecResult;
@@ -8,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
-use tokio::process::Command as TCmd;
 
 pub const BLOCKED: &[&str] = &[
     "sudo",
@@ -212,7 +212,7 @@ impl SafeExecutor {
         .map_err(|e| anyhow!("{}", e))?;
 
         let start = Instant::now();
-        let mut cmd = TCmd::new(&prog_to_exec);
+        let mut cmd = env_policy::tokio_cmd(Class::Agent, &prog_to_exec);
         cmd.args(&args).current_dir(&self.workspace);
         let out = crate::executor::process::output_with_timeout(
             &mut cmd,
@@ -237,7 +237,7 @@ impl SafeExecutor {
         crate::executor::tool_trust::check_before_exec(&self.workspace, std::path::Path::new(prog))
             .map_err(|e| anyhow!("{}", e))?;
 
-        let mut cmd = TCmd::new(prog);
+        let mut cmd = env_policy::tokio_cmd(Class::Agent, prog);
         cmd.args(args)
             .current_dir(&self.workspace)
             .kill_on_drop(true)

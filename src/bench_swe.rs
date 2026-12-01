@@ -7,6 +7,7 @@ static RE_ANSI: LazyLock<regex::Regex> =
 // src/bench_swe.rs — SEL Agent Mini SWE-Bench v1.1
 // 30 اختباراً حقيقياً + trajectory record/replay
 
+use crate::executor::env_policy::{self, Class};
 use anyhow::{anyhow, Result};
 use colored::Colorize;
 use std::fs;
@@ -353,7 +354,7 @@ async fn prepare_python(ws: &Path, case: &SweCase, replay: bool) -> Result<()> {
     // إنشاء venv وتثبيت الحزم الإضافية
     let venv_dir = ws.join("venv");
     if !venv_dir.exists() {
-        let _ = std::process::Command::new("python3")
+        let _ = env_policy::std_cmd(Class::Infra, "python3")
             .args(["-m", "venv", "venv"])
             .current_dir(ws)
             .output();
@@ -364,10 +365,13 @@ async fn prepare_python(ws: &Path, case: &SweCase, replay: bool) -> Result<()> {
             eprintln!("[bench] workspace venv pip not engine-prepared — install skipped");
             continue;
         }
-        let _ = std::process::Command::new(ws.join("venv/bin/pip3").to_str().unwrap_or("pip3"))
-            .args(["install", "-q", dep])
-            .current_dir(ws)
-            .output();
+        let _ = env_policy::std_cmd(
+            Class::Infra,
+            ws.join("venv/bin/pip3").to_str().unwrap_or("pip3"),
+        )
+        .args(["install", "-q", dep])
+        .current_dir(ws)
+        .output();
     }
     Ok(())
 }

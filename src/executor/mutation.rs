@@ -1,4 +1,5 @@
 use crate::executor::core::*;
+use crate::executor::env_policy::{self, Class};
 
 #[derive(Debug, PartialEq)]
 pub enum MutationResult {
@@ -307,7 +308,7 @@ impl SafeExecutor {
                 restore_guard.restore();
                 return MutationResult::Skipped(format!("mutation runner: {e}"));
             }
-            let mut cmd = tokio::process::Command::new(&test_cmd[0]);
+            let mut cmd = env_policy::tokio_cmd(Class::Agent, &test_cmd[0]);
             cmd.args(&test_cmd[1..])
                 .current_dir(&self.workspace)
                 .env("PYTHONPATH", &self.workspace)
